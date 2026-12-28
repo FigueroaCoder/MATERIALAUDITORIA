@@ -1,0 +1,1167 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Segregación de Inventario 4200 — L11 / L10 / Debug & FA / No Reconocidos</title>
+  <!-- ExcelJS + FileSaver para exportar con estilos, fórmulas, anchos, altos, bordes y configuración de página idénticos al original -->
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/file-saver@2.0.5/dist/FileSaver.min.js"></script>
+  <!-- SheetJS (xlsx) para lectura de archivos entrantes .xlsx/.xls -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --border: #d0d7de;
+      --border-strong: #8c959f;
+      --text: #1f2328;
+      --muted: #59636e;
+      --primary: #0969da;
+      --primary-hover: #0550ae;
+      --l11-bg: #dafbe1;
+      --l11-text: #116329;
+      --l11-border: #4ac26b;
+      --l10-bg: #ddf4ff;
+      --l10-text: #0550ae;
+      --l10-border: #54aeff;
+      --debug-bg: #fbefff;
+      --debug-text: #6639ba;
+      --debug-border: #a475f9;
+      --unrec-bg: #fff8c5;
+      --unrec-text: #7d4e00;
+      --unrec-border: #d4a72c;
+      --danger: #cf222e;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    header {
+      background: #161b22;
+      color: #f0f6fc;
+      padding: 14px 24px;
+      border-bottom: 1px solid #30363d;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .header-title h1 {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+    }
+    .header-title p {
+      font-size: 11px;
+      color: #8b949e;
+      margin-top: 2px;
+    }
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    button, .file-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover, .file-label:hover { background: #f3f4f6; border-color: var(--border-strong); }
+    button.btn-save {
+      background: #2da44e;
+      border-color: #2da44e;
+      color: #ffffff;
+    }
+    button.btn-save:hover { background: #2c974b; }
+    button.btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+    button.btn-primary:hover { background: var(--primary-hover); }
+    button.btn-danger {
+      color: var(--danger);
+      border-color: #f0b6b8;
+      background: #fff8f8;
+    }
+    button.btn-danger:hover { background: #ffebe9; }
+    input[type="file"] { display: none; }
+
+    .container {
+      max-width: 1580px;
+      margin: 0 auto;
+      padding: 16px 24px 40px;
+    }
+
+    .cache-bar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 8px 14px;
+      margin-bottom: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .cache-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #2da44e;
+      display: inline-block;
+    }
+    .dot.unsaved { background: #d4a72c; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--border-strong);
+      border-radius: 4px;
+      padding: 12px 14px;
+    }
+    .kpi-card.k-total { border-top-color: #1f2328; }
+    .kpi-card.k-l11 { border-top-color: var(--l11-border); }
+    .kpi-card.k-l10 { border-top-color: var(--l10-border); }
+    .kpi-card.k-debug { border-top-color: var(--debug-border); }
+    .kpi-card.k-unrec { border-top-color: var(--unrec-border); }
+
+    .kpi-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--muted);
+      letter-spacing: 0.4px;
+    }
+    .kpi-value {
+      font-size: 19px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      margin: 4px 0 2px;
+    }
+    .kpi-sub {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .toolbar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-bottom: none;
+      border-radius: 4px 4px 0 0;
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .tab-btn {
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      background: #f6f8fa;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: #1f2328;
+      color: #ffffff;
+      border-color: #1f2328;
+    }
+    .tab-count {
+      font-size: 11px;
+      opacity: 0.85;
+      margin-left: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .filters input[type="text"], .filters select {
+      padding: 5px 10px;
+      font-size: 12px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--surface);
+      color: var(--text);
+    }
+    .filters input[type="text"] { width: 250px; }
+
+    .bulk-bar {
+      background: #eef6ff;
+      border-left: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      padding: 8px 14px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .bulk-bar.visible { display: flex; }
+
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 0 0 4px 4px;
+      overflow-x: auto;
+      max-height: 68vh;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-variant-numeric: tabular-nums;
+    }
+    thead th {
+      position: sticky;
+      top: 0;
+      background: #f6f8fa;
+      border-bottom: 2px solid var(--border);
+      border-right: 1px solid #eaeef2;
+      padding: 8px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--muted);
+      white-space: nowrap;
+      z-index: 2;
+      cursor: pointer;
+      user-select: none;
+    }
+    thead th:hover { background: #eaeef2; color: var(--text); }
+    tbody td {
+      padding: 7px 10px;
+      border-bottom: 1px solid #eaeef2;
+      border-right: 1px solid #f0f2f4;
+      vertical-align: middle;
+    }
+    tbody tr:hover { background: #f8fafc; }
+    tbody tr.selected { background: #eef6ff; }
+    .num { text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-weight: 600; font-size: 12px; }
+    .origin-tag {
+      display: inline-block;
+      font-size: 10px;
+      color: var(--muted);
+      background: #f3f4f6;
+      border: 1px solid #d0d7de;
+      border-radius: 3px;
+      padding: 1px 5px;
+      margin-top: 2px;
+    }
+
+    .cat-group {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    .cat-btn {
+      border: none;
+      border-right: 1px solid var(--border);
+      border-radius: 0;
+      padding: 4px 7px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #ffffff;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .cat-btn:last-child { border-right: none; }
+    .cat-btn:hover { background: #f3f4f6; }
+    .cat-btn.active-L11 { background: var(--l11-bg); color: var(--l11-text); }
+    .cat-btn.active-L10 { background: var(--l10-bg); color: var(--l10-text); }
+    .cat-btn.active-DEBUG_FA { background: var(--debug-bg); color: var(--debug-text); }
+    .cat-btn.active-UNRECOGNIZED { background: var(--unrec-bg); color: var(--unrec-text); }
+
+    .note-input {
+      width: 100%;
+      min-width: 130px;
+      padding: 4px 6px;
+      font-size: 11px;
+      border: 1px solid transparent;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--text);
+    }
+    .note-input:hover, .note-input:focus {
+      border-color: var(--border);
+      background: #ffffff;
+      outline: none;
+    }
+
+    tfoot td {
+      position: sticky;
+      bottom: 0;
+      background: #f6f8fa;
+      border-top: 2px solid var(--border);
+      padding: 8px 10px;
+      font-weight: 700;
+      z-index: 2;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-title">
+    <h1>Segregación de Inventario Plant AIB1 — Storage 4200</h1>
+    <p>Separación operativa: L11 (Hoja 2 TE L11) vs. L10 vs. Sospecha Debug y FA vs. No Reconocidos</p>
+  </div>
+  <div class="header-actions">
+    <button class="btn-save" id="btnSaveCache" onclick="saveToCache()">Guardar en la base</button>
+    <label class="file-label" title="Cargar un archivo Excel con Sheet1 y TE L11">
+      Cargar Excel (.xlsx)
+      <input type="file" id="excelInput" accept=".xlsx,.xls" onchange="handleExcelUpload(event)" />
+    </label>
+    <button class="btn-primary" onclick="exportExcel()">Exportar Excel Original por Pestañas</button>
+    <button class="btn-danger" onclick="resetToDefault()">Restaurar Original</button>
+  </div>
+</header>
+
+<div class="container">
+  <div class="cache-bar">
+    <div class="cache-status">
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText">Datos cargados desde fuente inicial (Copy of Inv 4200.xlsx).</span>
+    </div>
+    <div style="color: var(--muted); font-size: 11px;">
+      Clave caché: <code>INV_4200_SEGREGATION_V3</code>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card k-total">
+      <div class="kpi-label">Total Inventario 4200</div>
+      <div class="kpi-value" id="kpiTotalVal">$0.00</div>
+      <div class="kpi-sub">
+        <span id="kpiTotalItems">0 registros</span>
+        <span id="kpiTotalQty">0 pzas</span>
+      </div>
+    </div>
+    <div class="kpi-card k-l11">
+      <div class="kpi-label">L11 (Segregado Hoja 2)</div>
+      <div class="kpi-value" style="color: var(--l11-text);" id="kpiL11Val">$0.00</div>
+      <div class="kpi-sub">
+        <span id="kpiL11Items">0 registros</span>
+        <span id="kpiL11Pct">0.0%</span>
+      </div>
+    </div>
+    <div class="kpi-card k-l10">
+      <div class="kpi-label">L10 (Asignado)</div>
+      <div class="kpi-value" style="color: var(--l10-text);" id="kpiL10Val">$0.00</div>
+      <div class="kpi-sub">
+        <span id="kpiL10Items">0 registros</span>
+        <span id="kpiL10Pct">0.0%</span>
+      </div>
+    </div>
+    <div class="kpi-card k-debug">
+      <div class="kpi-label">Sospecha Debug y FA</div>
+      <div class="kpi-value" style="color: var(--debug-text);" id="kpiDebugVal">$0.00</div>
+      <div class="kpi-sub">
+        <span id="kpiDebugItems">0 registros</span>
+        <span id="kpiDebugPct">0.0%</span>
+      </div>
+    </div>
+    <div class="kpi-card k-unrec">
+      <div class="kpi-label">No Reconocidos / Pendientes</div>
+      <div class="kpi-value" style="color: var(--unrec-text);" id="kpiUnrecVal">$0.00</div>
+      <div class="kpi-sub">
+        <span id="kpiUnrecItems">0 registros</span>
+        <span id="kpiUnrecPct">0.0%</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="toolbar">
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="ALL" onclick="setTab('ALL')">Todos <span class="tab-count" id="cntALL">(0)</span></button>
+      <button class="tab-btn" data-tab="L11" onclick="setTab('L11')">L11 <span class="tab-count" id="cntL11">(0)</span></button>
+      <button class="tab-btn" data-tab="L10" onclick="setTab('L10')">L10 <span class="tab-count" id="cntL10">(0)</span></button>
+      <button class="tab-btn" data-tab="DEBUG_FA" onclick="setTab('DEBUG_FA')">Sospecha Debug y FA <span class="tab-count" id="cntDEBUG_FA">(0)</span></button>
+      <button class="tab-btn" data-tab="UNRECOGNIZED" onclick="setTab('UNRECOGNIZED')">No Reconocidos <span class="tab-count" id="cntUNRECOGNIZED">(0)</span></button>
+    </div>
+
+    <div class="filters">
+      <input type="text" id="searchInput" placeholder="Buscar por Material, Descripción o Grupo..." oninput="renderTable()" />
+      <select id="groupFilter" onchange="renderTable()">
+        <option value="">Todos los Material Groups</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="bulk-bar" id="bulkBar">
+    <div><strong id="selectedCount">0</strong> ítems seleccionados</div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+      <span>Mover selección a:</span>
+      <button onclick="bulkAssign('L11')">L11</button>
+      <button onclick="bulkAssign('L10')">L10</button>
+      <button onclick="bulkAssign('DEBUG_FA')">Sospecha Debug y FA</button>
+      <button onclick="bulkAssign('UNRECOGNIZED')">No Reconocidos</button>
+      <button onclick="clearSelection()">Limpiar selección</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 32px; text-align: center;"><input type="checkbox" id="selectAllChk" onchange="toggleSelectAll(this.checked)" /></th>
+          <th onclick="sortBy('material')">Material ↕</th>
+          <th onclick="sortBy('description')">Descripción / Origen ↕</th>
+          <th onclick="sortBy('materialType')">Tipo ↕</th>
+          <th onclick="sortBy('materialGroup')">Grupo ↕</th>
+          <th class="num" onclick="sortBy('qty')">Cantidad ↕</th>
+          <th class="num" onclick="sortBy('unitCost')">Costo Unit. ↕</th>
+          <th class="num" onclick="sortBy('totalCost')">Costo Total ↕</th>
+          <th style="width: 265px;">Clasificación</th>
+          <th>Comentarios</th>
+        </tr>
+      </thead>
+      <tbody id="tableBody"></tbody>
+      <tfoot>
+        <tr>
+          <td colspan="5">SUBTOTAL VISTA ACTUAL</td>
+          <td class="num" id="footQty">0</td>
+          <td class="num">—</td>
+          <td class="num" id="footCost">$0.00</td>
+          <td colspan="2" id="footRows">0 registros mostrados</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+const CACHE_KEY = "INV_4200_SEGREGATION_V4";
+const PREV_CACHE_KEYS = [];
+
+const INITIAL_DATA = [{"id": "MTTEMP-S000239271_L11", "material": "MTTEMP-S000239271", "description": "Arista 7800R4C Series Switch 36p OSFP", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "G0417", "unrestricted": 8.0, "valueUnrestricted": 448105.36, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 8.0, "unitCost": 56013.17, "totalCost": 448105.36, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000276780_L11", "material": "MTTEMP-S000276780", "description": "NVL144_Meta_Hose kit_Hot_Danfoss_Danfoss", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 80.0, "valueUnrestricted": 225100.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 80.0, "unitCost": 2813.75, "totalCost": 225100.0, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000239270_L11", "material": "MTTEMP-S000239270", "description": "SYSTEM BLUNDES", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "G0417", "unrestricted": 1.0, "valueUnrestricted": 219344.4, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 1.0, "unitCost": 219344.4, "totalCost": 219344.4, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000276779_L11", "material": "MTTEMP-S000276779", "description": "NVL144_Meta_Hose kit_Cold_Danfoss_Danfos", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 80.0, "valueUnrestricted": 212659.2, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 80.0, "unitCost": 2658.24, "totalCost": 212659.2, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000222279_L11", "material": "MTTEMP-S000222279", "description": "20- Wedge 400", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "G0417", "unrestricted": 33.0, "valueUnrestricted": 205993.4, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 28.0, "unitCost": 6242.224242, "totalCost": 174782.28, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000235724_L11", "material": "MTTEMP-S000235724", "description": "800G AEC RHS – IHS – 1.2m 32AWG Credo", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T001", "unrestricted": 150.0, "valueUnrestricted": 112500.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 150.0, "unitCost": 750.0, "totalCost": 112500.0, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000263014_L11", "material": "MTTEMP-S000263014", "description": "BBU (12 kw)", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "G055", "unrestricted": 28.0, "valueUnrestricted": 86800.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 28.0, "unitCost": 3100.0, "totalCost": 86800.0, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000233232_L11", "material": "MTTEMP-S000233232", "description": "DVT hose kit cold 6ft AVC", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 47.0, "valueUnrestricted": 56564.5, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 47.0, "unitCost": 1203.5, "totalCost": 56564.5, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000233234_L11", "material": "MTTEMP-S000233234", "description": "DVT hose kit hot 6ft AVC", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 32.0, "valueUnrestricted": 38512.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 32.0, "unitCost": 1203.5, "totalCost": 38512.0, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000223610_L11", "material": "MTTEMP-S000223610", "description": "OSFP 800G (2x400G) IHS Optics transceive", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T001", "unrestricted": 64.0, "valueUnrestricted": 30538.56, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 64.0, "unitCost": 477.165, "totalCost": 30538.56, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MT2J1104L00-548-G_L11", "material": "MT2J1104L00-548-G", "description": "hose kit cold 6ft Cooler Master", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 20.0, "valueUnrestricted": 23130.44, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 20.0, "unitCost": 1156.522, "totalCost": 23130.44, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MT2J1104G00-548-G_L11", "material": "MT2J1104G00-548-G", "description": "hose kit hot 6ft Cooler Master", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 20.0, "valueUnrestricted": 23128.83, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 20.0, "unitCost": 1156.4415, "totalCost": 23128.83, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000233233_L11", "material": "MTTEMP-S000233233", "description": "DVT hose kit hot 4ft AVC", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 19.0, "valueUnrestricted": 22464.65, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 19.0, "unitCost": 1182.35, "totalCost": 22464.65, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000233230_L11", "material": "MTTEMP-S000233230", "description": "DVT hose kit cold 4ft AVC", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 18.0, "valueUnrestricted": 21282.3, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 18.0, "unitCost": 1182.35, "totalCost": 21282.3, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTECD97010005-C20_L11", "material": "MTECD97010005-C20", "description": "Passthrough box+ TE DC barklip Fixture", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7300", "unrestricted": 20.0, "valueUnrestricted": 18608.2, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 20.0, "unitCost": 930.41, "totalCost": 18608.2, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000266457_L11", "material": "MTTEMP-S000266457", "description": "NVL144_Meta_Hose kit_Hot_Danfoss_Danfoss", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 6.0, "valueUnrestricted": 16846.56, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 6.0, "unitCost": 2807.76, "totalCost": 16846.56, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000266456_L11", "material": "MTTEMP-S000266456", "description": "NVL144_Meta_Hose kit_Cold_Danfoss_Danfos", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 6.0, "valueUnrestricted": 16694.16, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 6.0, "unitCost": 2782.36, "totalCost": 16694.16, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000267622_L11", "material": "MTTEMP-S000267622", "description": "L10 RMCv2 Tray", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "G0417", "unrestricted": 4.0, "valueUnrestricted": 15862.76, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 4.0, "unitCost": 3965.69, "totalCost": 15862.76, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000225752_L11", "material": "MTTEMP-S000225752", "description": "ORV3 HPR PSU Shelf_33KW", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG42", "unrestricted": 20.0, "valueUnrestricted": 12500.45, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 16.0, "unitCost": 625.0225, "totalCost": 10000.36, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MT2J1104E00-548-G_L11", "material": "MT2J1104E00-548-G", "description": "hose kit cold 4ft Cooler Master", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 10.0, "valueUnrestricted": 11253.07, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 10.0, "unitCost": 1125.307, "totalCost": 11253.07, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MT2J1104M00-548-G_L11", "material": "MT2J1104M00-548-G", "description": "hose kit hot 4ft Cooler Master", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 10.0, "valueUnrestricted": 11246.45, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 10.0, "unitCost": 1124.645, "totalCost": 11246.45, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000230381_L11", "material": "MTTEMP-S000230381", "description": "DVT hose kit hot 6ft Cooler Master", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 9.0, "valueUnrestricted": 10312.56, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 9.0, "unitCost": 1145.84, "totalCost": 10312.56, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTSP-2552-6RB_L11", "material": "MTSP-2552-6RB", "description": "PSU", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG42", "unrestricted": 18.0, "valueUnrestricted": 9720.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 18.0, "unitCost": 540.0, "totalCost": 9720.0, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000230378_L11", "material": "MTTEMP-S000230378", "description": "DVT hose kit cold 6ft Cooler Master", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 8.0, "valueUnrestricted": 9338.91, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 8.0, "unitCost": 1167.36375, "totalCost": 9338.91, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000222280_L11", "material": "MTTEMP-S000222280", "description": "27- Wedge 400 Tray", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "G0417", "unrestricted": 26.0, "valueUnrestricted": 6879.73, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 26.0, "unitCost": 264.605, "totalCost": 6879.73, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000267886_L11", "material": "MTTEMP-S000267886", "description": "ORV3 HPR V2 PSU Shelf_72KW_PVT_Delta", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG42", "unrestricted": 4.0, "valueUnrestricted": 4856.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 4.0, "unitCost": 1214.0, "totalCost": 4856.0, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000230380_L11", "material": "MTTEMP-S000230380", "description": "DVT hose kit hot 4ft Cooler Master", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 4.0, "valueUnrestricted": 4454.68, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 4.0, "unitCost": 1113.67, "totalCost": 4454.68, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000267887_L11", "material": "MTTEMP-S000267887", "description": "ORV3 HPR V2 PSU_12kW_PVT_Delta", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG42", "unrestricted": 4.0, "valueUnrestricted": 4264.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 4.0, "unitCost": 1066.0, "totalCost": 4264.0, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000225980_L11", "material": "MTTEMP-S000225980", "description": "PSU V3 200-277V IN 48-50V OUT 3KW DELTA", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG42", "unrestricted": 6.0, "valueUnrestricted": 1350.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 6.0, "unitCost": 225.0, "totalCost": 1350.0, "category": "L11", "origin": "Hoja 2 (TE L11)", "notes": ""}, {"id": "MTTEMP-S000267854D", "material": "MTTEMP-S000267854D", "description": "Maxwell-Earth_L11 Rack ASSY NSF MTF Rack", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "FR01", "unrestricted": 4.0, "valueUnrestricted": 1048914.12, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 4.0, "unitCost": 262228.53, "totalCost": 1048914.12, "category": "L10", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72RY900-600-GD", "material": "MT1A72RY900-600-GD", "description": "Maxwell-Earth_L11 Rack ASSY NSF MTF Rack", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "FR01", "unrestricted": 1.0, "valueUnrestricted": 262228.53, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 1.0, "unitCost": 262228.53, "totalCost": 262228.53, "category": "L10", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000239700", "material": "MTTEMP-S000239700", "description": "OSFP loopback cable Amphenol", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 1509.0, "valueUnrestricted": 254304.51, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 1509.0, "unitCost": 168.525189, "totalCost": 254304.51, "category": "L10", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000222279_REM", "material": "MTTEMP-S000222279", "description": "20- Wedge 400", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "G0417", "unrestricted": 5.0, "valueUnrestricted": 31211.12, "qualityInspection": 0, "valueQualInsp": 0, "specialStock": "", "specialStockNumber": "", "qty": 5.0, "unitCost": 6242.224242, "totalCost": 31211.12, "category": "L10", "origin": "Remanente Hoja 1 (33 total - 28 L11)", "notes": ""}, {"id": "MTTEMP-S000280693", "material": "MTTEMP-S000280693", "description": "Luxshare Bay B loopback cable", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 432.0, "valueUnrestricted": 59758.56, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 432.0, "unitCost": 138.33, "totalCost": 59758.56, "category": "L10", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000222284", "material": "MTTEMP-S000222284", "description": "ORV3 HPR PSU_5.5kW", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG42", "unrestricted": 113.0, "valueUnrestricted": 51876.92, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 113.0, "unitCost": 459.087788, "totalCost": 51876.92, "category": "L10", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000225752_REM", "material": "MTTEMP-S000225752", "description": "ORV3 HPR PSU Shelf_33KW", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG42", "unrestricted": 4.0, "valueUnrestricted": 2500.09, "qualityInspection": 0, "valueQualInsp": 0, "specialStock": "", "specialStockNumber": "", "qty": 4.0, "unitCost": 625.0225, "totalCost": 2500.09, "category": "L10", "origin": "Remanente Hoja 1 (20 total - 16 L11)", "notes": ""}, {"id": "MTTEMP-S000282302", "material": "MTTEMP-S000282302", "description": "NVL144_Meta_Auras_RMF_Staubli_Parker_Sta", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T003", "unrestricted": 2.0, "valueUnrestricted": 11700.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 2.0, "unitCost": 5850.0, "totalCost": 11700.0, "category": "L10", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000282303", "material": "MTTEMP-S000282303", "description": "NVL144_Meta_Auras_RMF_Staubli_Parker_Sta", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T003", "unrestricted": 2.0, "valueUnrestricted": 11700.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 2.0, "unitCost": 5850.0, "totalCost": 11700.0, "category": "L10", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000229177", "material": "MTTEMP-S000229177", "description": "CBL Fiber cable MP3_3 to fiber panel(400", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 48.0, "valueUnrestricted": 8056.13, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 48.0, "unitCost": 167.836042, "totalCost": 8056.13, "category": "L10", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000266454", "material": "MTTEMP-S000266454", "description": "NVL144_Meta_RMF_Fositek_Cold_IGS", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T003", "unrestricted": 1.0, "valueUnrestricted": 6670.99, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 1.0, "unitCost": 6670.99, "totalCost": 6670.99, "category": "L10", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000222734", "material": "MTTEMP-S000222734", "description": "27- L10 system rail kit", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7300", "unrestricted": 99.0, "valueUnrestricted": 5354.01, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 99.0, "unitCost": 54.080909, "totalCost": 5354.01, "category": "L10", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000260976", "material": "MTTEMP-S000260976", "description": "DAC OSFP-to-1xOSFP for FE NIC CT FE NIC", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T001", "unrestricted": 3.0, "valueUnrestricted": 333.29, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 3.0, "unitCost": 111.096667, "totalCost": 333.29, "category": "L10", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000235673", "material": "MTTEMP-S000235673", "description": "CBL RJ45 w/shielded Yellow 300mm GLE", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 48.0, "valueUnrestricted": 91.33, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 48.0, "unitCost": 1.902708, "totalCost": 91.33, "category": "L10", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000227590", "material": "MTTEMP-S000227590", "description": "Termination plug 120 ohm", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 15.0, "valueUnrestricted": 25.25, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 15.0, "unitCost": 1.683333, "totalCost": 25.25, "category": "L10", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72SK300-600-G", "material": "MT1A72SK300-600-G", "description": "Maxwell-Earth_Mid-Plane Board[DVT]", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG65", "unrestricted": 30.0, "valueUnrestricted": 95393.1, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 30.0, "unitCost": 3179.77, "totalCost": 95393.1, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72U0P00-600GD1", "material": "MT1A72U0P00-600GD1", "description": "MGX L5 CHASSIS ASSY SMG", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "G017", "unrestricted": 36.0, "valueUnrestricted": 39876.12, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 36.0, "unitCost": 1107.67, "totalCost": 39876.12, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000260469", "material": "MTTEMP-S000260469", "description": "BE_NIC_CX9 Bay- SF0", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG65", "unrestricted": 3.0, "valueUnrestricted": 21000.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 3.0, "unitCost": 7000.0, "totalCost": 21000.0, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000260958", "material": "MTTEMP-S000260958", "description": "8TB data drive Sandisk", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "G047", "unrestricted": 8.0, "valueUnrestricted": 19660.8, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 8.0, "unitCost": 2457.6, "totalCost": 19660.8, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000260535", "material": "MTTEMP-S000260535", "description": "LC busbar", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 2.0, "valueUnrestricted": 15100.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 2.0, "unitCost": 7550.0, "totalCost": 15100.0, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72PNH00-600GD1", "material": "MT1A72PNH00-600GD1", "description": "01_M-E1S-BEZEL-ASSY_VR.asm", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7300", "unrestricted": 120.0, "valueUnrestricted": 11371.2, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 120.0, "unitCost": 94.76, "totalCost": 11371.2, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72SA600-600GD1", "material": "MT1A72SA600-600GD1", "description": "CBAY CHASSIS ASSY SMG", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7300", "unrestricted": 48.0, "valueUnrestricted": 9792.96, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 48.0, "unitCost": 204.02, "totalCost": 9792.96, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72RHQ00-600-G", "material": "MT1A72RHQ00-600-G", "description": "EVT CFF_DC_SCM", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG65", "unrestricted": 20.0, "valueUnrestricted": 8828.31, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 20.0, "unitCost": 441.4155, "totalCost": 8828.31, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72S9Q00-600GD1", "material": "MT1A72S9Q00-600GD1", "description": "FRONT IO CAP TOPASSY SMG", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7300", "unrestricted": 48.0, "valueUnrestricted": 8014.08, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 48.0, "unitCost": 166.96, "totalCost": 8014.08, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72Q8T00-600GD1", "material": "MT1A72Q8T00-600GD1", "description": "00_M-HANDLE-SET-ASSY_VR", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7300", "unrestricted": 48.0, "valueUnrestricted": 7857.6, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 48.0, "unitCost": 163.7, "totalCost": 7857.6, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72S5B00-600-G", "material": "MT1A72S5B00-600-G", "description": "PDB (NV PBR)", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG65", "unrestricted": 16.0, "valueUnrestricted": 7712.16, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 16.0, "unitCost": 482.01, "totalCost": 7712.16, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000267436", "material": "MTTEMP-S000267436", "description": "Busbar Cable", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 30.0, "valueUnrestricted": 7200.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 30.0, "unitCost": 240.0, "totalCost": 7200.0, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72RHM00-600-G", "material": "MT1A72RHM00-600-G", "description": "PDB", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG65", "unrestricted": 14.0, "valueUnrestricted": 6748.14, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 14.0, "unitCost": 482.01, "totalCost": 6748.14, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72TRS00-600GD1", "material": "MT1A72TRS00-600GD1", "description": "TOP COVER TOPASSY SMG", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7300", "unrestricted": 39.0, "valueUnrestricted": 6633.51, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 39.0, "unitCost": 170.09, "totalCost": 6633.51, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72SU100-600-G", "material": "MT1A72SU100-600-G", "description": "Maxwell-Earth_Extender Board_A[DVT]", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG65", "unrestricted": 20.0, "valueUnrestricted": 6112.86, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 20.0, "unitCost": 305.643, "totalCost": 6112.86, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000267779", "material": "MTTEMP-S000267779", "description": "PDB BUSBAR DOUBLE F0W(FBF0W002,3A)APL", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 60.0, "valueUnrestricted": 5916.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 60.0, "unitCost": 98.6, "totalCost": 5916.0, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72U1N00-600-G", "material": "MT1A72U1N00-600-G", "description": "Maxwell-Earth_Mid-Plane Board[MP]", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG65", "unrestricted": 3.0, "valueUnrestricted": 5766.81, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 3.0, "unitCost": 1922.27, "totalCost": 5766.81, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72U2V00-600GD1", "material": "MT1A72U2V00-600GD1", "description": "01_SMM-BAY-A-BASE_VR VR Nvidia G 00", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7300", "unrestricted": 48.0, "valueUnrestricted": 5300.64, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 48.0, "unitCost": 110.43, "totalCost": 5300.64, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000267437", "material": "MTTEMP-S000267437", "description": "Solid Busbar", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 30.0, "valueUnrestricted": 3900.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 30.0, "unitCost": 130.0, "totalCost": 3900.0, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72RHL00-600-G", "material": "MT1A72RHL00-600-G", "description": "EVT FIO Board", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG65", "unrestricted": 20.0, "valueUnrestricted": 3179.54, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 20.0, "unitCost": 158.977, "totalCost": 3179.54, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000260523", "material": "MTTEMP-S000260523", "description": "FPC Leakage sensor", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 44.0, "valueUnrestricted": 1670.24, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 44.0, "unitCost": 37.96, "totalCost": 1670.24, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72NNA00-600GD1", "material": "MT1A72NNA00-600GD1", "description": "HMC Bracket", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7300", "unrestricted": 30.0, "valueUnrestricted": 1656.3, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 30.0, "unitCost": 55.21, "totalCost": 1656.3, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72TRM00-600GD1", "material": "MT1A72TRM00-600GD1", "description": "BMC Bracket", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7300", "unrestricted": 30.0, "valueUnrestricted": 1638.3, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 30.0, "unitCost": 54.61, "totalCost": 1638.3, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1B53PQG00-600GD1", "material": "MT1B53PQG00-600GD1", "description": "1_MGX-HANDLE-HOOK_VR VR Nvidia G 00", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7300", "unrestricted": 30.0, "valueUnrestricted": 1413.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 30.0, "unitCost": 47.1, "totalCost": 1413.0, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72MS100-600GD1", "material": "MT1A72MS100-600GD1", "description": "TPM Bracket", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7300", "unrestricted": 30.0, "valueUnrestricted": 1368.3, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 30.0, "unitCost": 45.61, "totalCost": 1368.3, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72U2W00-600GD1", "material": "MT1A72U2W00-600GD1", "description": "FIO BRKT ASSY SMG", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7300", "unrestricted": 30.0, "valueUnrestricted": 955.5, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 30.0, "unitCost": 31.85, "totalCost": 955.5, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72RHR00-600-G", "material": "MT1A72RHR00-600-G", "description": "EVT Host TPM", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG65", "unrestricted": 20.0, "valueUnrestricted": 862.7, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 20.0, "unitCost": 43.135, "totalCost": 862.7, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000266496", "material": "MTTEMP-S000266496", "description": "Maxwell-Earth_E1s_TOP_CM", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "G0423", "unrestricted": 9.0, "valueUnrestricted": 818.91, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 9.0, "unitCost": 90.99, "totalCost": 818.91, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000270359", "material": "MTTEMP-S000270359", "description": "VR200_NVL72_Interposer-TIM_Rolling 69-11", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7303", "unrestricted": 240.0, "valueUnrestricted": 427.48, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 240.0, "unitCost": 1.781167, "totalCost": 427.48, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000266050", "material": "MTTEMP-S000266050", "description": "[Maxwell-Earth] BMC&HMC_14x14 Pad_Rollin", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7303", "unrestricted": 800.0, "valueUnrestricted": 214.21, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 800.0, "unitCost": 0.267763, "totalCost": 214.21, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000260471", "material": "MTTEMP-S000260471", "description": "FIO to SMM Carrier Board Cable, GLE", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 30.0, "valueUnrestricted": 178.63, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 30.0, "unitCost": 5.954333, "totalCost": 178.63, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000266497", "material": "MTTEMP-S000266497", "description": "Maxwell-Earth_E1s_BOT_CM", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "G0423", "unrestricted": 1.0, "valueUnrestricted": 67.99, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 1.0, "unitCost": 67.99, "totalCost": 67.99, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000260478", "material": "MTTEMP-S000260478", "description": "PDB to BF4 Power Cable", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 30.0, "valueUnrestricted": 64.8, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 30.0, "unitCost": 2.16, "totalCost": 64.8, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72S9Q00-600GM2", "material": "MT1A72S9Q00-600GM2", "description": "FRONT IO CAP TOPASSY SMG", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7300", "unrestricted": 2.0, "valueUnrestricted": 48.46, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 2.0, "unitCost": 24.23, "totalCost": 48.46, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000250820", "material": "MTTEMP-S000250820", "description": "CABLE SPLITTER 1X RJ45 SHIELDED MALE TO", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 4.0, "valueUnrestricted": 36.27, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 4.0, "unitCost": 9.0675, "totalCost": 36.27, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000232691", "material": "MTTEMP-S000232691", "description": "BRACKET BUS BAR COVER V3 HPR OPEN RACK", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7300", "unrestricted": 8.0, "valueUnrestricted": 17.05, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 8.0, "unitCost": 2.13125, "totalCost": 17.05, "category": "DEBUG_FA", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000277733", "material": "MTTEMP-S000277733", "description": "Maxwell-Earth_L11 Rack ASSY, NSF MTF Rac", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "FERT", "materialGroup": "L012", "unrestricted": 2.0, "valueUnrestricted": 257954.33, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 2.0, "unitCost": 128977.165, "totalCost": 257954.33, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000247171", "material": "MTTEMP-S000247171", "description": "Open Rack V3 HPR 8KW CBU Module", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG42", "unrestricted": 304.0, "valueUnrestricted": 232845.07, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 304.0, "unitCost": 765.93773, "totalCost": 232845.07, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000278248", "material": "MTTEMP-S000278248", "description": "VR200 EVT L10 system", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "FERT", "materialGroup": "L010", "unrestricted": 1.0, "valueUnrestricted": 178282.81, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 1.0, "unitCost": 178282.81, "totalCost": 178282.81, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT01-101333-MP", "material": "MT01-101333-MP", "description": "Meta Clemente_L010 RMC Tray Assy MP", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "FERT", "materialGroup": "L010", "unrestricted": 30.0, "valueUnrestricted": 61249.95, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 30.0, "unitCost": 2041.665, "totalCost": 61249.95, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000222275", "material": "MTTEMP-S000222275", "description": "ORV3 HPR PSU Shelf_33KW", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG42", "unrestricted": 65.0, "valueUnrestricted": 40346.69, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 65.0, "unitCost": 620.718308, "totalCost": 40346.69, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000264229", "material": "MTTEMP-S000264229", "description": "Meta VR IMF FSK FSK FSK", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 8.0, "valueUnrestricted": 8000.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 8.0, "unitCost": 1000.0, "totalCost": 8000.0, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000264216", "material": "MTTEMP-S000264216", "description": "Meta VR IMF DFS STA STA", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 7.0, "valueUnrestricted": 7000.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 7.0, "unitCost": 1000.0, "totalCost": 7000.0, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1A72S8F00-600GD1", "material": "MT1A72S8F00-600GD1", "description": "CBAY FACEPLATE STK ASSY SMG", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG7300", "unrestricted": 30.0, "valueUnrestricted": 2481.6, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 30.0, "unitCost": 82.72, "totalCost": 2481.6, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTPF-1333-7RB", "material": "MTPF-1333-7RB", "description": "Power shelf", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG42", "unrestricted": 3.0, "valueUnrestricted": 2448.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 3.0, "unitCost": 816.0, "totalCost": 2448.0, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000265909", "material": "MTTEMP-S000265909", "description": "Meta VR200_inmfd_Fos_Fos_Fos", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T002", "unrestricted": 2.0, "valueUnrestricted": 2367.2, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 2.0, "unitCost": 1183.6, "totalCost": 2367.2, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000254721", "material": "MTTEMP-S000254721", "description": "60A IEC60309 AC whip cables L (4050mm)", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 3.0, "valueUnrestricted": 1812.69, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 3.0, "unitCost": 604.23, "totalCost": 1812.69, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000260615", "material": "MTTEMP-S000260615", "description": "60A IEC60309 AC whip cables L (1550mm)", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 3.0, "valueUnrestricted": 1365.24, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 3.0, "unitCost": 455.08, "totalCost": 1365.24, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTCM-14MP-1RB", "material": "MTCM-14MP-1RB", "description": "Shelf controller", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG42", "unrestricted": 3.0, "valueUnrestricted": 1050.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 3.0, "unitCost": 350.0, "totalCost": 1050.0, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000269599", "material": "MTTEMP-S000269599", "description": "Cable - SN5600 to MGMT/Hi5", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 2.0, "valueUnrestricted": 489.36, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 2.0, "unitCost": 244.68, "totalCost": 489.36, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000260979", "material": "MTTEMP-S000260979", "description": "800G DAC RHS OSFP-to- IHS OSFP for CT FE", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "T001", "unrestricted": 2.0, "valueUnrestricted": 428.36, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 2.0, "unitCost": 214.18, "totalCost": 428.36, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000269597", "material": "MTTEMP-S000269597", "description": "Cable - MP3 to SN5600", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 6.0, "valueUnrestricted": 404.22, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 6.0, "unitCost": 67.37, "totalCost": 404.22, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000276210", "material": "MTTEMP-S000276210", "description": "Acetate Tape 25x60mm Rolling", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "G0699", "unrestricted": 1812.0, "valueUnrestricted": 221.99, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 1812.0, "unitCost": 0.122511, "totalCost": 221.99, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MT1B61K5700-600-G", "material": "MT1B61K5700-600-G", "description": "2_CABLE-CLIP-SIDE-PANEL-2_CLC.prt", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "G0699", "unrestricted": 10.0, "valueUnrestricted": 44.19, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 10.0, "unitCost": 4.419, "totalCost": 44.19, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000222309", "material": "MTTEMP-S000222309", "description": "CBL RJ45 CAT6 LAN w/ shielded Yellow 250", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 10.0, "valueUnrestricted": 30.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 10.0, "unitCost": 3.0, "totalCost": 30.0, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000255331", "material": "MTTEMP-S000255331", "description": "FSNAH25A4318-G(1) 1 EVERGREEN NV spec", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG13", "unrestricted": 1000.0, "valueUnrestricted": 26.81, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 1000.0, "unitCost": 0.02681, "totalCost": 26.81, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000228930", "material": "MTTEMP-S000228930", "description": "CBL RJ45 CAT6 LAN w/ shielded Yellow 500", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 12.0, "valueUnrestricted": 21.6, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 12.0, "unitCost": 1.8, "totalCost": 21.6, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000264305", "material": "MTTEMP-S000264305", "description": "9_SCREW-M3-L2-8-FLAT-NYLOK_VR, EVERGREEN", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG13", "unrestricted": 1000.0, "valueUnrestricted": 6.38, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 1000.0, "unitCost": 0.00638, "totalCost": 6.38, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000264342", "material": "MTTEMP-S000264342", "description": "9_SCREW-M3-L4_VR, EVERGREEN", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG13", "unrestricted": 729.0, "valueUnrestricted": 4.85, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 729.0, "unitCost": 0.006653, "totalCost": 4.85, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000268981", "material": "MTTEMP-S000268981", "description": "SCREW D5XL3 M2X0.4 NYLOK T8 SMG", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG13", "unrestricted": 60.0, "valueUnrestricted": 2.52, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 60.0, "unitCost": 0.042, "totalCost": 2.52, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000253116", "material": "MTTEMP-S000253116", "description": "9_M2-5-D4-3-L3-5_VR EVERGREEN", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG13", "unrestricted": 387.0, "valueUnrestricted": 2.32, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 387.0, "unitCost": 0.005995, "totalCost": 2.32, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000261578", "material": "MTTEMP-S000261578", "description": "9_SCREW_M2_5_L3_VR L10", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG13", "unrestricted": 60.0, "valueUnrestricted": 1.35, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 60.0, "unitCost": 0.0225, "totalCost": 1.35, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000253119", "material": "MTTEMP-S000253119", "description": "9_SCREW-M25-L6_VR2, EVERGREEN", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG13", "unrestricted": 120.0, "valueUnrestricted": 0.7, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 120.0, "unitCost": 0.005833, "totalCost": 0.7, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000253120", "material": "MTTEMP-S000253120", "description": "9_SCREW-M3-L5-2_VR_EVERGREEN", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MG13", "unrestricted": 60.0, "valueUnrestricted": 0.47, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 60.0, "unitCost": 0.007833, "totalCost": 0.47, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-MT00014776", "material": "MTTEMP-MT00014776", "description": "CAT6 RJ45 TO RJ45 L=10M", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "ROH", "materialGroup": "MGD6", "unrestricted": 3.0, "valueUnrestricted": 0.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 3.0, "unitCost": 0.0, "totalCost": 0.0, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}, {"id": "MTTEMP-S000264578", "material": "MTTEMP-S000264578", "description": "VR200 L10 QUANTA", "plant": "AIB1", "sloc": "4200", "uom": "EA", "materialType": "FERT", "materialGroup": "L010", "unrestricted": 1.0, "valueUnrestricted": 0.0, "qualityInspection": 0.0, "valueQualInsp": 0.0, "specialStock": "", "specialStockNumber": "", "qty": 1.0, "unitCost": 0.0, "totalCost": 0.0, "category": "UNRECOGNIZED", "origin": "Hoja 1 (No en TE L11)", "notes": ""}];
+
+const BASE_META_MAP = new Map(INITIAL_DATA.map(x => [x.id, x]));
+
+let inventoryData = [];
+let currentTab = "ALL";
+let selectedIds = new Set();
+let sortCol = "totalCost";
+let sortAsc = false;
+let hasUnsavedChanges = false;
+
+const fmtMoney = (n) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0);
+const fmtNum = (n) => new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(n || 0);
+
+function hydrateLegacyRecord(rec) {
+  const base = BASE_META_MAP.get(rec.id) || {};
+  return {
+    plant: rec.plant ?? base.plant ?? "AIB1",
+    sloc: rec.sloc ?? base.sloc ?? "4200",
+    uom: rec.uom ?? base.uom ?? "EA",
+    unrestricted: rec.unrestricted ?? base.unrestricted ?? rec.qty ?? 0,
+    valueUnrestricted: rec.valueUnrestricted ?? base.valueUnrestricted ?? rec.totalCost ?? 0,
+    qualityInspection: rec.qualityInspection ?? base.qualityInspection ?? 0,
+    valueQualInsp: rec.valueQualInsp ?? base.valueQualInsp ?? 0,
+    specialStock: rec.specialStock ?? base.specialStock ?? "",
+    specialStockNumber: rec.specialStockNumber ?? base.specialStockNumber ?? "",
+    ...rec
+  };
+}
+
+let REF = null;
+function conectarNube() {
+  try {
+    firebase.initializeApp({apiKey:"AIzaSyDf1-56pi_TovEbA4zyF_naKDL1_ah4EyY",authDomain:"navidad-66a3a.firebaseapp.com",projectId:"navidad-66a3a",storageBucket:"navidad-66a3a.firebasestorage.app",messagingSenderId:"73990658693",appId:"1:73990658693:web:1cce498a5ece8ba60827ec"});
+    REF = firebase.firestore().doc("juego/inventario4200");
+  } catch (e) { setStatus(false, "Sin conexión con la base; trabajando solo en este equipo."); return; }
+  REF.onSnapshot(snap => {
+    if (!snap.exists || snap.metadata.hasPendingWrites) return;
+    if (hasUnsavedChanges) { setStatus(true, "Alguien guardó otra versión. Si guardas, reemplazarás la suya."); return; }
+    const d = snap.data();
+    if (d.base !== CACHE_KEY) return; // ignora versiones guardadas antes de esta segregación
+    inventoryData = JSON.parse(d.items).map(hydrateLegacyRecord);
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: d.savedAt, items: inventoryData }));
+    selectedIds.clear(); updateBulkBar(); populateGroupFilter(); updateAll();
+    setStatus(false, `Sincronizado con la base (${d.savedAt}).`);
+  }, e => setStatus(hasUnsavedChanges, "Sin acceso a la base: " + e.message));
+}
+function subirNube(savedAt) {
+  if (!REF) return;
+  setStatus(false, "Guardado en este equipo. Subiendo a la base…");
+  REF.set({ base: CACHE_KEY, savedAt, items: JSON.stringify(inventoryData) })
+    .then(() => setStatus(false, `Guardado en la base el ${savedAt}.`))
+    .catch(e => setStatus(true, "No se guardó en la base: " + e.message));
+}
+
+function initApp() {
+  let cached = localStorage.getItem(CACHE_KEY);
+  if (!cached) {
+    for (const k of PREV_CACHE_KEYS) {
+      if (localStorage.getItem(k)) {
+        cached = localStorage.getItem(k);
+        break;
+      }
+    }
+  }
+
+  if (cached) {
+    try {
+      const parsed = JSON.parse(cached);
+      inventoryData = (parsed.items || []).map(hydrateLegacyRecord);
+      setStatus(false, `Sesión recuperada de caché (${parsed.savedAt || "guardado previo"}).`);
+    } catch (e) {
+      inventoryData = structuredClone(INITIAL_DATA);
+      setStatus(false, "Error leyendo caché; cargado respaldo original.");
+    }
+  } else {
+    inventoryData = structuredClone(INITIAL_DATA);
+    setStatus(false, "Segregación guardada cargada (L11, L10, Debug y FA, No Reconocidos).");
+  }
+  populateGroupFilter();
+  updateAll();
+  conectarNube();
+}
+
+function setStatus(unsaved, msg) {
+  hasUnsavedChanges = unsaved;
+  const dot = document.getElementById("statusDot");
+  const txt = document.getElementById("statusText");
+  dot.className = unsaved ? "dot unsaved" : "dot";
+  txt.textContent = msg;
+}
+
+function saveToCache() {
+  const now = new Date().toLocaleString("es-MX");
+  const payload = { savedAt: now, items: inventoryData };
+  localStorage.setItem(CACHE_KEY, JSON.stringify(payload));
+  setStatus(false, `Cambios guardados en caché local el ${now}.`);
+  subirNube(now);
+}
+
+function resetToDefault() {
+  if (!confirm("¿Restaurar los datos originales del Excel? Se reemplazarán para TODOS los que usan la base.")) return;
+  localStorage.removeItem(CACHE_KEY);
+  PREV_CACHE_KEYS.forEach(k => localStorage.removeItem(k));
+  inventoryData = structuredClone(INITIAL_DATA);
+  selectedIds.clear();
+  populateGroupFilter();
+  updateAll();
+  setStatus(false, "Caché eliminada. Restaurado al estado inicial de Copy of Inv 4200.xlsx.");
+  subirNube(new Date().toLocaleString("es-MX"));
+}
+
+function populateGroupFilter() {
+  const select = document.getElementById("groupFilter");
+  const groups = [...new Set(inventoryData.map(x => x.materialGroup).filter(Boolean))].sort();
+  select.innerHTML = `<option value="">Todos los Material Groups (${groups.length})</option>` +
+    groups.map(g => `<option value="${g}">${g}</option>`).join("");
+}
+
+function setTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.tab === tab);
+  });
+  selectedIds.clear();
+  updateBulkBar();
+  renderTable();
+}
+
+function assignCategory(id, newCat) {
+  const item = inventoryData.find(x => x.id === id);
+  if (item && item.category !== newCat) {
+    item.category = newCat;
+    setStatus(true, "Hay cambios sin guardar en caché.");
+    updateAll();
+  }
+}
+
+function updateNote(id, val) {
+  const item = inventoryData.find(x => x.id === id);
+  if (item) {
+    item.notes = val;
+    setStatus(true, "Hay cambios sin guardar en caché.");
+  }
+}
+
+function toggleRowSelect(id, checked) {
+  if (checked) selectedIds.add(id);
+  else selectedIds.delete(id);
+  updateBulkBar();
+  renderTable();
+}
+
+function toggleSelectAll(checked) {
+  const filtered = getFilteredData();
+  if (checked) filtered.forEach(x => selectedIds.add(x.id));
+  else filtered.forEach(x => selectedIds.delete(x.id));
+  updateBulkBar();
+  renderTable();
+}
+
+function clearSelection() {
+  selectedIds.clear();
+  updateBulkBar();
+  renderTable();
+}
+
+function bulkAssign(newCat) {
+  if (!selectedIds.size) return;
+  inventoryData.forEach(item => {
+    if (selectedIds.has(item.id)) item.category = newCat;
+  });
+  selectedIds.clear();
+  setStatus(true, "Clasificación masiva aplicada. Recuerda guardar en caché.");
+  updateBulkBar();
+  updateAll();
+}
+
+function updateBulkBar() {
+  const bar = document.getElementById("bulkBar");
+  document.getElementById("selectedCount").textContent = selectedIds.size;
+  bar.classList.toggle("visible", selectedIds.size > 0);
+}
+
+function sortBy(col) {
+  if (sortCol === col) sortAsc = !sortAsc;
+  else {
+    sortCol = col;
+    sortAsc = (col === "material" || col === "description" || col === "materialGroup");
+  }
+  renderTable();
+}
+
+function getFilteredData() {
+  const q = document.getElementById("searchInput").value.trim().toLowerCase();
+  const grp = document.getElementById("groupFilter").value;
+
+  return inventoryData
+    .filter(item => {
+      if (currentTab !== "ALL" && item.category !== currentTab) return false;
+      if (grp && item.materialGroup !== grp) return false;
+      if (q) {
+        const hay = `${item.material} ${item.description} ${item.materialGroup} ${item.notes}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      let va = a[sortCol], vb = b[sortCol];
+      if (typeof va === "string") return sortAsc ? va.localeCompare(vb) : vb.localeCompare(va);
+      return sortAsc ? (va - vb) : (vb - va);
+    });
+}
+
+function updateKPIs() {
+  const sum = (arr, fn) => arr.reduce((acc, x) => acc + fn(x), 0);
+
+  const totalCost = sum(inventoryData, x => x.totalCost);
+  const totalQty = sum(inventoryData, x => x.qty);
+
+  const l11 = inventoryData.filter(x => x.category === "L11");
+  const l10 = inventoryData.filter(x => x.category === "L10");
+  const debugFa = inventoryData.filter(x => x.category === "DEBUG_FA");
+  const unrec = inventoryData.filter(x => x.category === "UNRECOGNIZED");
+
+  const l11Cost = sum(l11, x => x.totalCost);
+  const l10Cost = sum(l10, x => x.totalCost);
+  const debugCost = sum(debugFa, x => x.totalCost);
+  const unrecCost = sum(unrec, x => x.totalCost);
+
+  document.getElementById("kpiTotalVal").textContent = fmtMoney(totalCost);
+  document.getElementById("kpiTotalItems").textContent = `${inventoryData.length} registros`;
+  document.getElementById("kpiTotalQty").textContent = `${fmtNum(totalQty)} pzas`;
+
+  document.getElementById("kpiL11Val").textContent = fmtMoney(l11Cost);
+  document.getElementById("kpiL11Items").textContent = `${l11.length} reg. (${fmtNum(sum(l11, x => x.qty))} pzas)`;
+  document.getElementById("kpiL11Pct").textContent = totalCost ? `${((l11Cost / totalCost) * 100).toFixed(1)}%` : "0%";
+
+  document.getElementById("kpiL10Val").textContent = fmtMoney(l10Cost);
+  document.getElementById("kpiL10Items").textContent = `${l10.length} reg. (${fmtNum(sum(l10, x => x.qty))} pzas)`;
+  document.getElementById("kpiL10Pct").textContent = totalCost ? `${((l10Cost / totalCost) * 100).toFixed(1)}%` : "0%";
+
+  document.getElementById("kpiDebugVal").textContent = fmtMoney(debugCost);
+  document.getElementById("kpiDebugItems").textContent = `${debugFa.length} reg. (${fmtNum(sum(debugFa, x => x.qty))} pzas)`;
+  document.getElementById("kpiDebugPct").textContent = totalCost ? `${((debugCost / totalCost) * 100).toFixed(1)}%` : "0%";
+
+  document.getElementById("kpiUnrecVal").textContent = fmtMoney(unrecCost);
+  document.getElementById("kpiUnrecItems").textContent = `${unrec.length} reg. (${fmtNum(sum(unrec, x => x.qty))} pzas)`;
+  document.getElementById("kpiUnrecPct").textContent = totalCost ? `${((unrecCost / totalCost) * 100).toFixed(1)}%` : "0%";
+
+  document.getElementById("cntALL").textContent = `(${inventoryData.length})`;
+  document.getElementById("cntL11").textContent = `(${l11.length})`;
+  document.getElementById("cntL10").textContent = `(${l10.length})`;
+  document.getElementById("cntDEBUG_FA").textContent = `(${debugFa.length})`;
+  document.getElementById("cntUNRECOGNIZED").textContent = `(${unrec.length})`;
+}
+
+function renderTable() {
+  const rows = getFilteredData();
+  const tbody = document.getElementById("tableBody");
+
+  let subQty = 0, subCost = 0;
+
+  tbody.innerHTML = rows.map(item => {
+    subQty += item.qty;
+    subCost += item.totalCost;
+    const isSel = selectedIds.has(item.id);
+    return `
+      <tr class="${isSel ? 'selected' : ''}">
+        <td style="text-align:center;">
+          <input type="checkbox" ${isSel ? 'checked' : ''} onchange="toggleRowSelect('${item.id}', this.checked)" />
+        </td>
+        <td class="mono">${escapeHtml(item.material)}</td>
+        <td>
+          <div>${escapeHtml(item.description)}</div>
+          <span class="origin-tag">${escapeHtml(item.origin)}</span>
+        </td>
+        <td>${escapeHtml(item.materialType)}</td>
+        <td>${escapeHtml(item.materialGroup)}</td>
+        <td class="num">${fmtNum(item.qty)}</td>
+        <td class="num">${fmtMoney(item.unitCost)}</td>
+        <td class="num"><strong>${fmtMoney(item.totalCost)}</strong></td>
+        <td>
+          <div class="cat-group">
+            <button class="cat-btn ${item.category === 'L11' ? 'active-L11' : ''}" onclick="assignCategory('${item.id}', 'L11')">L11</button>
+            <button class="cat-btn ${item.category === 'L10' ? 'active-L10' : ''}" onclick="assignCategory('${item.id}', 'L10')">L10</button>
+            <button class="cat-btn ${item.category === 'DEBUG_FA' ? 'active-DEBUG_FA' : ''}" onclick="assignCategory('${item.id}', 'DEBUG_FA')" title="Sospecha Debug y FA">Debug/FA</button>
+            <button class="cat-btn ${item.category === 'UNRECOGNIZED' ? 'active-UNRECOGNIZED' : ''}" onclick="assignCategory('${item.id}', 'UNRECOGNIZED')">No Rec.</button>
+          </div>
+        </td>
+        <td>
+          <input type="text" class="note-input" value="${escapeHtml(item.notes || '')}" placeholder="Agregar nota..." onchange="updateNote('${item.id}', this.value)" />
+        </td>
+      </tr>
+    `;
+  }).join("");
+
+  document.getElementById("footQty").textContent = fmtNum(subQty);
+  document.getElementById("footCost").textContent = fmtMoney(subCost);
+  document.getElementById("footRows").textContent = `${rows.length} registros mostrados`;
+
+  const allChk = document.getElementById("selectAllChk");
+  allChk.checked = rows.length > 0 && rows.every(r => selectedIds.has(r.id));
+}
+
+function updateAll() {
+  updateKPIs();
+  renderTable();
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function handleExcelUpload(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(evt) {
+    const wb = XLSX.read(evt.target.result, { type: "binary" });
+    const s1Name = wb.SheetNames[0];
+    const s2Name = wb.SheetNames.find(n => n.toUpperCase().includes("L11")) || wb.SheetNames[1];
+
+    const s1 = XLSX.utils.sheet_to_json(wb.Sheets[s1Name]);
+    const s2 = s2Name ? XLSX.utils.sheet_to_json(wb.Sheets[s2Name]) : [];
+
+    const l11Map = {};
+    s2.forEach(r => {
+      if (!r.Material) return;
+      const mat = String(r.Material).trim();
+      l11Map[mat] = {
+        qty: Number(r["QTY PHYSIC L11"] ?? r["Unrestricted"] ?? 0),
+        val: Number(r["Value L11"] ?? r["Value Unrestricted"] ?? 0),
+        unit: Number(r["rice Unit"] ?? 0),
+        comment: r.comment ? String(r.comment) : ""
+      };
+    });
+
+    const parsed = [];
+    s1.forEach(r => {
+      if (!r.Material) return;
+      const mat = String(r.Material).trim();
+      const desc = String(r["Material Description"] || "");
+      const plant = String(r["Plant"] || "AIB1");
+      const sloc = String(r["Storage location"] || "4200");
+      const uom = String(r["Base Unit of Measure"] || "EA");
+      const mtype = String(r["Material type"] || "");
+      const mgroup = String(r["Material Group"] || "");
+      const qtyTot = Number(r["Unrestricted"] || 0);
+      const valTot = Number(r["Value Unrestricted"] || 0);
+      const qi = Number(r["Quality Inspection"] || 0);
+      const valQi = Number(r["Value in QualInsp."] || 0);
+      const specStock = String(r["Special Stock"] || "");
+      const specNum = String(r["Special stock number"] || "");
+      const uCost = qtyTot > 0 ? valTot / qtyTot : 0;
+
+      if (l11Map[mat]) {
+        const info = l11Map[mat];
+        const remQty = +(qtyTot - info.qty).toFixed(4);
+        const remVal = +(valTot - info.val).toFixed(2);
+        parsed.push({
+          id: `${mat}_L11`,
+          material: mat,
+          description: desc,
+          plant, sloc, uom,
+          materialType: mtype,
+          materialGroup: mgroup,
+          unrestricted: qtyTot,
+          valueUnrestricted: valTot,
+          qualityInspection: qi,
+          valueQualInsp: valQi,
+          specialStock: specStock,
+          specialStockNumber: specNum,
+          qty: info.qty,
+          unitCost: info.unit || uCost,
+          totalCost: +info.val.toFixed(2),
+          category: "L11",
+          origin: `Hoja 2 (${s2Name})`,
+          notes: info.comment
+        });
+        if (remQty > 0) {
+          parsed.push({
+            id: `${mat}_REM`,
+            material: mat,
+            description: desc,
+            plant, sloc, uom,
+            materialType: mtype,
+            materialGroup: mgroup,
+            unrestricted: remQty,
+            valueUnrestricted: remVal,
+            qualityInspection: 0,
+            valueQualInsp: 0,
+            specialStock: specStock,
+            specialStockNumber: specNum,
+            qty: remQty,
+            unitCost: uCost,
+            totalCost: remVal,
+            category: "UNRECOGNIZED",
+            origin: `Remanente Hoja 1 (${qtyTot} - ${info.qty})`,
+            notes: ""
+          });
+        }
+      } else {
+        parsed.push({
+          id: mat,
+          material: mat,
+          description: desc,
+          plant, sloc, uom,
+          materialType: mtype,
+          materialGroup: mgroup,
+          unrestricted: qtyTot,
+          valueUnrestricted: valTot,
+          qualityInspection: qi,
+          valueQualInsp: valQi,
+          specialStock: specStock,
+          specialStockNumber: specNum,
+          qty: qtyTot,
+          unitCost: uCost,
+          totalCost: +valTot.toFixed(2),
+          category: "UNRECOGNIZED",
+          origin: "Hoja 1 (Sin asignar)",
+          notes: ""
+        });
+      }
+    });
+
+    inventoryData = parsed;
+    selectedIds.clear();
+    populateGroupFilter();
+    updateAll();
+    setStatus(true, `Archivo "${file.name}" procesado (${parsed.length} registros). Presiona "Guardar en Caché".`);
+  };
+  reader.readAsBinaryString(file);
+}
+
+/* ============================================================================
+   EXPORTACIÓN EXACTA AL DISEÑO, FÓRMULAS, TIPOGRAFÍA Y CONFIGURACIÓN DEL ORIGINAL
+   ============================================================================ */
+async function exportExcel() {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "Inventario 4200 - TE";
+  wb.created = new Date();
+
+  const CURRENCY_FMT = '_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)';
+  const INT_FMT = "#,##0";
+  const DEC_FMT = "#,##0.00";
+
+  // Estilos fieles al libro original (Calibri 11pt, encabezados grises #D9D9D9, altura 43.2pt)
+  const baseFont = { name: "Calibri", size: 11, bold: false, color: { argb: "FF000000" } };
+  const headerFill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9D9D9" } };
+  const dataFill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFFFFF" } };
+  const thinSide = { style: "thin", color: { argb: "FF000000" } };
+  const allThinBorders = { top: thinSide, bottom: thinSide, left: thinSide, right: thinSide };
+  const headerL11SideBorders = { top: thinSide, left: thinSide, right: thinSide };
+
+  // Configuración común de página e impresión idéntica a Copy of Inv 4200.xlsx
+  function applyOriginalPageSetup(ws, colWidths, lastColLetter, totalRowsCount) {
+    ws.pageSetup = {
+      orientation: "portrait",
+      paperSize: 1, // Letter
+      fitToPage: false,
+      margins: {
+        left: 0.7,
+        right: 0.7,
+        top: 0.75,
+        bottom: 0.75,
+        header: 0.3,
+        footer: 0.3
+      }
+    };
+    ws.views = [{ state: "normal", showGridLines: true }];
+    colWidths.forEach((w, idx) => {
+      ws.getColumn(idx + 1).width = w;
+    });
+    if (totalRowsCount > 0) {
+      ws.autoFilter = `A1:${lastColLetter}${totalRowsCount + 1}`;
+    }
+  }
+
+  // 1) Constructor de pestaña estilo "Sheet1" (13 columnas A:M + fila final =SUM(I2:I{n}))
+  function buildSheet1StyleTab(sheetName, items) {
+    const ws = wb.addWorksheet(sheetName);
+    const headers = [
+      "Material", "Material Description", "Plant", "Storage location",
+      "Base Unit of Measure", "Material type", "Material Group",
+      "Unrestricted", "Value Unrestricted", "Quality Inspection",
+      "Value in QualInsp.", "Special Stock", "Special stock number"
+    ];
+    const colWidths = [21.89, 44.11, 5.55, 8.11, 8.66, 12.89, 14.44, 12.0, 19.33, 8.43, 8.89, 7.33, 8.0];
+    const wrapCols = new Set([4, 5, 10, 11, 12, 13]);
+
+    const headerRow = ws.getRow(1);
+    headerRow.height = 43.2;
+    headers.forEach((text, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = text;
+      cell.font = baseFont;
+      cell.fill = headerFill;
+      cell.border = allThinBorders;
+      cell.alignment = {
+        vertical: "top",
+        wrapText: wrapCols.has(i + 1)
+      };
+      if (i + 1 === 9) cell.numFmt = CURRENCY_FMT;
+    });
+
+    items.forEach((item, idx) => {
+      const r = idx + 2;
+      const row = ws.getRow(r);
+      const qtyVal = Number(item.qty || 0);
+      const totalVal = Number(item.totalCost || 0);
+
+      const vals = [
+        item.material,
+        item.description,
+        item.plant || "AIB1",
+        item.sloc || "4200",
+        item.uom || "EA",
+        item.materialType || "",
+        item.materialGroup || "",
+        qtyVal,
+        totalVal,
+        Number(item.qualityInspection || 0),
+        Number(item.valueQualInsp || 0),
+        item.specialStock || "",
+        item.specialStockNumber || ""
+      ];
+
+      vals.forEach((v, cIdx) => {
+        const cell = row.getCell(cIdx + 1);
+        cell.value = v;
+        cell.font = baseFont;
+        if (cIdx === 7 || cIdx === 9) cell.numFmt = INT_FMT;
+        else if (cIdx === 8) cell.numFmt = CURRENCY_FMT;
+        else if (cIdx === 10) cell.numFmt = DEC_FMT;
+      });
+    });
+
+    // Fila final de suma exacta en columna I (=SUM(I2:I{n}))
+    const lastDataRow = items.length + 1;
+    const sumRowIdx = lastDataRow + 1;
+    const sumCell = ws.getRow(sumRowIdx).getCell(9);
+    sumCell.value = items.length > 0
+      ? { formula: `SUM(I2:I${lastDataRow})`, result: items.reduce((a, b) => a + Number(b.totalCost || 0), 0) }
+      : 0;
+    sumCell.font = baseFont;
+    sumCell.numFmt = CURRENCY_FMT;
+
+    applyOriginalPageSetup(ws, colWidths, "M", items.length);
+  }
+
+  // 2) Constructor de pestaña estilo "TE L11" (17 columnas A:Q, fórmulas =I2/H2 y =N2*O2, bordes finos y sumas en I y P)
+  function buildL11StyleTab(sheetName, items) {
+    const ws = wb.addWorksheet(sheetName);
+    const headers = [
+      "Material", "Material Description", "Plant", "Storage location",
+      "Base Unit of Measure", "Material type", "Material Group",
+      "Unrestricted", "Value Unrestricted", "Quality Inspection",
+      "Value in QualInsp.", "Special Stock", "Special stock number",
+      "rice Unit", "QTY PHYSIC L11", "Value L11", "comment"
+    ];
+    const colWidths = [19.11, 41.33, 5.44, 7.89, 8.78, 12.44, 14.0, 11.66, 18.78, 8.43, 8.66, 7.11, 7.78, 13.22, 17.0, 18.78, 22.0];
+    const wrapCols = new Set([4, 5, 10, 11, 12, 13, 14, 15, 16, 17]);
+
+    const headerRow = ws.getRow(1);
+    headerRow.height = 43.2;
+    headers.forEach((text, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = text;
+      cell.font = baseFont;
+      cell.fill = headerFill;
+      cell.border = (i + 1 <= 13) ? headerL11SideBorders : { left: thinSide, right: thinSide };
+      cell.alignment = {
+        vertical: "top",
+        wrapText: wrapCols.has(i + 1)
+      };
+      if (i + 1 === 9) cell.numFmt = CURRENCY_FMT;
+    });
+
+    items.forEach((item, idx) => {
+      const r = idx + 2;
+      const row = ws.getRow(r);
+
+      const unr = Number(item.unrestricted ?? item.qty ?? 0);
+      const valUnr = Number(item.valueUnrestricted ?? item.totalCost ?? 0);
+      const qtyPhys = Number(item.qty ?? 0);
+      const unitPrice = unr > 0 ? (valUnr / unr) : Number(item.unitCost || 0);
+      const valL11 = +(unitPrice * qtyPhys).toFixed(2);
+
+      const rowValues = [
+        item.material,
+        item.description,
+        item.plant || "AIB1",
+        item.sloc || "4200",
+        item.uom || "EA",
+        item.materialType || "",
+        item.materialGroup || "",
+        unr,
+        valUnr,
+        Number(item.qualityInspection || 0),
+        Number(item.valueQualInsp || 0),
+        item.specialStock || "",
+        item.specialStockNumber || "",
+        { formula: `I${r}/H${r}`, result: unitPrice },
+        qtyPhys,
+        { formula: `N${r}*O${r}`, result: valL11 },
+        item.notes || null
+      ];
+
+      rowValues.forEach((v, cIdx) => {
+        const cell = row.getCell(cIdx + 1);
+        cell.value = v;
+        cell.font = baseFont;
+        cell.fill = dataFill;
+        cell.border = allThinBorders;
+
+        if (cIdx === 7 || cIdx === 9) cell.numFmt = INT_FMT;
+        else if (cIdx === 8 || cIdx === 13 || cIdx === 15) cell.numFmt = CURRENCY_FMT;
+        else if (cIdx === 10) cell.numFmt = DEC_FMT;
+      });
+    });
+
+    // Fila final de sumas exactas en I (=SUM(I2:I{n})) y P (=SUM(P2:P{n}))
+    const lastDataRow = items.length + 1;
+    const sumRowIdx = lastDataRow + 1;
+    const sumRow = ws.getRow(sumRowIdx);
+
+    const sumICell = sumRow.getCell(9);
+    sumICell.value = items.length > 0
+      ? { formula: `SUM(I2:I${lastDataRow})`, result: items.reduce((a, b) => a + Number(b.valueUnrestricted ?? b.totalCost ?? 0), 0) }
+      : 0;
+    sumICell.font = baseFont;
+    sumICell.numFmt = CURRENCY_FMT;
+
+    const sumPCell = sumRow.getCell(16);
+    sumPCell.value = items.length > 0
+      ? { formula: `SUM(P2:P${lastDataRow})`, result: items.reduce((a, b) => a + Number(b.totalCost || 0), 0) }
+      : 0;
+    sumPCell.font = baseFont;
+    sumPCell.numFmt = CURRENCY_FMT;
+
+    applyOriginalPageSetup(ws, colWidths, "Q", items.length);
+  }
+
+  const l11Items = inventoryData.filter(x => x.category === "L11");
+  const l10Items = inventoryData.filter(x => x.category === "L10");
+  const debugFaItems = inventoryData.filter(x => x.category === "DEBUG_FA");
+  const unrecItems = inventoryData.filter(x => x.category === "UNRECOGNIZED");
+
+  // Generar todas las pestañas conservando estructura, estilos y fórmulas originales
+  buildSheet1StyleTab("Sheet1 (Consolidado)", inventoryData);
+  buildL11StyleTab("TE L11", l11Items);
+  buildSheet1StyleTab("L10", l10Items);
+  buildSheet1StyleTab("Sospecha Debug y FA", debugFaItems);
+  buildSheet1StyleTab("No Reconocidos", unrecItems);
+
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  });
+  saveAs(blob, "Inv_4200_Segregado.xlsx");
+}
+
+window.addEventListener("beforeunload", (e) => {
+  if (hasUnsavedChanges) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
+
+initApp();
+</script>
+</body>
+</html>
