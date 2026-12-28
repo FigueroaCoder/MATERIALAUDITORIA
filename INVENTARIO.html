@@ -157,6 +157,12 @@
     .kpi-card.k-l11 { border-top-color: var(--l11-border); }
     .kpi-card.k-l10 { border-top-color: var(--l10-border); }
     .kpi-card.k-debug { border-top-color: var(--debug-border); }
+    .kpi-card.k-env { border-top-color: #0f8b8d; }
+    .cat-btn.active-ENVIADO { background: #d7f5f5; color: #0b5e60; }
+    #dlgEnvio { margin: auto; padding: 20px; border: 1px solid var(--border); border-radius: 8px; width: min(420px, 92vw); }
+    #dlgEnvio::backdrop { background: rgba(0,0,0,.45); }
+    #dlgEnvio textarea { width: 100%; margin: 10px 0; padding: 8px; font: inherit; }
+    .destino-tag { color: #0b5e60; font-weight: 600; margin-bottom: 4px; }
     .kpi-card.k-unrec { border-top-color: var(--unrec-border); }
 
     .kpi-label {
@@ -358,7 +364,6 @@
     <p>Separación operativa: L11 (Hoja 2 TE L11) vs. L10 vs. Sospecha Debug y FA vs. No Reconocidos</p>
   </div>
   <div class="header-actions">
-    <button class="btn-save" id="btnSaveCache" onclick="saveToCache()">Guardar en la base</button>
     <label class="file-label" title="Cargar un archivo Excel con Sheet1 y TE L11">
       Cargar Excel (.xlsx)
       <input type="file" id="excelInput" accept=".xlsx,.xls" onchange="handleExcelUpload(event)" />
@@ -412,6 +417,11 @@
         <span id="kpiDebugPct">0.0%</span>
       </div>
     </div>
+    <div class="kpi-card k-env">
+      <div class="kpi-label">Enviado a otra localidad</div>
+      <div class="kpi-value" style="color: #0b5e60;" id="kpiEnvVal">$0.00</div>
+      <div class="kpi-sub"><span id="kpiEnvItems">0 registros</span> <span id="kpiEnvPct">0.0%</span></div>
+    </div>
     <div class="kpi-card k-unrec">
       <div class="kpi-label">No Reconocidos / Pendientes</div>
       <div class="kpi-value" style="color: var(--unrec-text);" id="kpiUnrecVal">$0.00</div>
@@ -428,6 +438,7 @@
       <button class="tab-btn" data-tab="L11" onclick="setTab('L11')">L11 <span class="tab-count" id="cntL11">(0)</span></button>
       <button class="tab-btn" data-tab="L10" onclick="setTab('L10')">L10 <span class="tab-count" id="cntL10">(0)</span></button>
       <button class="tab-btn" data-tab="DEBUG_FA" onclick="setTab('DEBUG_FA')">Sospecha Debug y FA <span class="tab-count" id="cntDEBUG_FA">(0)</span></button>
+      <button class="tab-btn" data-tab="ENVIADO" onclick="setTab('ENVIADO')">Enviado a otra localidad <span class="tab-count" id="cntENVIADO">(0)</span></button>
       <button class="tab-btn" data-tab="UNRECOGNIZED" onclick="setTab('UNRECOGNIZED')">No Reconocidos <span class="tab-count" id="cntUNRECOGNIZED">(0)</span></button>
     </div>
 
@@ -447,6 +458,7 @@
       <button onclick="bulkAssign('L10')">L10</button>
       <button onclick="bulkAssign('DEBUG_FA')">Sospecha Debug y FA</button>
       <button onclick="bulkAssign('UNRECOGNIZED')">No Reconocidos</button>
+      <button onclick="bulkAssign('ENVIADO')">Enviado a otra localidad</button>
       <button onclick="clearSelection()">Limpiar selección</button>
     </div>
   </div>
@@ -483,6 +495,17 @@
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<dialog id="dlgEnvio">
+  <strong>¿A dónde se mandó?</strong>
+  <div id="dlgInfo"></div>
+  <textarea id="destinoInput" rows="3" placeholder="Localidad y comentario"></textarea>
+  <div id="dlgError" style="color: var(--danger);"></div>
+  <div style="display:flex; gap:8px; justify-content:flex-end;">
+    <button onclick="document.getElementById('dlgEnvio').close()">Cancelar</button>
+    <button class="btn-primary" id="dlgOk">Marcar como enviado</button>
+  </div>
+</dialog>
+
 <script>
 const CACHE_KEY = "INV_4200_SEGREGATION_V4";
 const PREV_CACHE_KEYS = [];
@@ -524,23 +547,86 @@ function conectarNube() {
     REF = firebase.firestore().doc("juego/inventario4200");
   } catch (e) { setStatus(false, "Sin conexión con la base; trabajando solo en este equipo."); return; }
   REF.onSnapshot(snap => {
-    if (!snap.exists || snap.metadata.hasPendingWrites) return;
-    if (hasUnsavedChanges) { setStatus(true, "Alguien guardó otra versión. Si guardas, reemplazarás la suya."); return; }
-    const d = snap.data();
-    if (d.base !== CACHE_KEY) return; // ignora versiones guardadas antes de esta segregación
-    inventoryData = JSON.parse(d.items).map(hydrateLegacyRecord);
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: d.savedAt, items: inventoryData }));
-    selectedIds.clear(); updateBulkBar(); populateGroupFilter(); updateAll();
-    setStatus(false, `Sincronizado con la base (${d.savedAt}).`);
-  }, e => setStatus(hasUnsavedChanges, "Sin acceso a la base: " + e.message));
+    const d = snap.exists ? snap.data() : null;
+    if (!d || d.base !== CACHE_KEY || snap.metadata.hasPendingWrites) return;
+    aplicarRemoto(JSON.parse(d.items));
+    if (!hayPendientes()) setStatus(false, `Sincronizado en tiempo real (${d.savedAt}).`);
+  }, e => setStatus(hayPendientes(), "Sin acceso a la base: " + e.message));
+  subirNube();
 }
-function subirNube(savedAt) {
-  if (!REF) return;
-  setStatus(false, "Guardado en este equipo. Subiendo a la base…");
-  REF.set({ base: CACHE_KEY, savedAt, items: JSON.stringify(inventoryData) })
-    .then(() => setStatus(false, `Guardado en la base el ${savedAt}.`))
-    .catch(e => setStatus(true, "No se guardó en la base: " + e.message));
+
+const PEND_KEY = CACHE_KEY + "_PEND";
+let pendientes = { todo: false, ids: {} };
+let subiendo = false;
+try { pendientes = JSON.parse(localStorage.getItem(PEND_KEY)) || pendientes; } catch (e) {}
+const hayPendientes = () => pendientes.todo || Object.keys(pendientes.ids).length > 0;
+
+function guardarLocal() {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ savedAt: new Date().toLocaleString("es-MX"), items: inventoryData }));
+    localStorage.setItem(PEND_KEY, JSON.stringify(pendientes));
+  } catch (e) {}
 }
+
+function mezclar(remoto) {
+  if (pendientes.todo) return inventoryData;
+  return remoto.map(r => pendientes.ids[r.id] ? (inventoryData.find(x => x.id === r.id) || r) : hydrateLegacyRecord(r));
+}
+
+function aplicarRemoto(remoto) {
+  const a = document.activeElement;
+  const nota = a && a.classList.contains("note-input") ? { id: a.dataset.id, ini: a.selectionStart, fin: a.selectionEnd } : null;
+  inventoryData = mezclar(remoto);
+  guardarLocal();
+  populateGroupFilterConservando();
+  updateBulkBar();
+  updateAll();
+  if (nota) {
+    const el = [...document.querySelectorAll(".note-input")].find(x => x.dataset.id === nota.id);
+    if (el) { el.focus(); el.setSelectionRange(nota.ini, nota.fin); }
+  }
+}
+
+function populateGroupFilterConservando() {
+  const sel = document.getElementById("groupFilter");
+  const v = sel.value;
+  populateGroupFilter();
+  sel.value = v;
+}
+
+// ids = renglones modificados; sin ids = se reemplazó todo el inventario
+function autoGuardar(ids) {
+  if (ids) ids.forEach(id => pendientes.ids[id] = (pendientes.ids[id] || 0) + 1);
+  else pendientes.todo = (pendientes.todo || 0) + 1;
+  guardarLocal();
+  setStatus(true, "Guardando…");
+  subirNube();
+}
+
+function subirNube() {
+  if (!REF || subiendo || !hayPendientes()) return;
+  subiendo = true;
+  const enviado = JSON.parse(JSON.stringify(pendientes));
+  const savedAt = new Date().toLocaleString("es-MX");
+  REF.firestore.runTransaction(async t => {
+    const snap = await t.get(REF);
+    const d = snap.exists ? snap.data() : null;
+    const items = d && d.base === CACHE_KEY ? mezclar(JSON.parse(d.items)) : inventoryData;
+    t.set(REF, { base: CACHE_KEY, savedAt, items: JSON.stringify(items) });
+    return items;
+  }).then(items => {
+    subiendo = false;
+    if (pendientes.todo === enviado.todo) pendientes.todo = false;
+    for (const id in enviado.ids) if (pendientes.ids[id] === enviado.ids[id]) delete pendientes.ids[id];
+    aplicarRemoto(items);
+    if (hayPendientes()) subirNube();
+    else setStatus(false, `Guardado automáticamente el ${savedAt}.`);
+  }).catch(e => {
+    subiendo = false;
+    setStatus(true, "Sin guardar en la base, se reintentará: " + e.message);
+  });
+}
+setInterval(subirNube, 5000);
 
 function initApp() {
   let cached = localStorage.getItem(CACHE_KEY);
@@ -579,14 +665,6 @@ function setStatus(unsaved, msg) {
   txt.textContent = msg;
 }
 
-function saveToCache() {
-  const now = new Date().toLocaleString("es-MX");
-  const payload = { savedAt: now, items: inventoryData };
-  localStorage.setItem(CACHE_KEY, JSON.stringify(payload));
-  setStatus(false, `Cambios guardados en caché local el ${now}.`);
-  subirNube(now);
-}
-
 function resetToDefault() {
   if (!confirm("¿Restaurar los datos originales del Excel? Se reemplazarán para TODOS los que usan la base.")) return;
   localStorage.removeItem(CACHE_KEY);
@@ -596,7 +674,7 @@ function resetToDefault() {
   populateGroupFilter();
   updateAll();
   setStatus(false, "Caché eliminada. Restaurado al estado inicial de Copy of Inv 4200.xlsx.");
-  subirNube(new Date().toLocaleString("es-MX"));
+  autoGuardar();
 }
 
 function populateGroupFilter() {
@@ -618,18 +696,40 @@ function setTab(tab) {
 
 function assignCategory(id, newCat) {
   const item = inventoryData.find(x => x.id === id);
-  if (item && item.category !== newCat) {
+  if (item && newCat === "ENVIADO") {
+    pedirDestino([item]);
+  } else if (item && item.category !== newCat) {
     item.category = newCat;
-    setStatus(true, "Hay cambios sin guardar en caché.");
+    item.destino = "";
+    autoGuardar([id]);
     updateAll();
   }
+}
+
+function pedirDestino(items, masivo) {
+  const dlg = document.getElementById("dlgEnvio");
+  const txt = document.getElementById("destinoInput");
+  document.getElementById("dlgInfo").textContent = items.length === 1 ? items[0].material : `${items.length} registros seleccionados`;
+  txt.value = items.length === 1 ? (items[0].destino || "") : "";
+  document.getElementById("dlgError").textContent = "";
+  document.getElementById("dlgOk").onclick = () => {
+    const destino = txt.value.trim();
+    if (!destino) { document.getElementById("dlgError").textContent = "Escribe a dónde se mandó."; return; }
+    const ids = items.map(x => x.id);
+    inventoryData.forEach(x => { if (ids.includes(x.id)) { x.category = "ENVIADO"; x.destino = destino; } });
+    if (masivo) { selectedIds.clear(); updateBulkBar(); }
+    dlg.close();
+    autoGuardar(ids);
+    updateAll();
+  };
+  dlg.showModal();
 }
 
 function updateNote(id, val) {
   const item = inventoryData.find(x => x.id === id);
   if (item) {
     item.notes = val;
-    setStatus(true, "Hay cambios sin guardar en caché.");
+    autoGuardar([id]);
   }
 }
 
@@ -656,11 +756,16 @@ function clearSelection() {
 
 function bulkAssign(newCat) {
   if (!selectedIds.size) return;
+  if (newCat === "ENVIADO") {
+    pedirDestino(inventoryData.filter(x => selectedIds.has(x.id)), true);
+    return;
+  }
   inventoryData.forEach(item => {
-    if (selectedIds.has(item.id)) item.category = newCat;
+    if (selectedIds.has(item.id)) { item.category = newCat; item.destino = ""; }
   });
+  const ids = [...selectedIds];
   selectedIds.clear();
-  setStatus(true, "Clasificación masiva aplicada. Recuerda guardar en caché.");
+  autoGuardar(ids);
   updateBulkBar();
   updateAll();
 }
@@ -689,7 +794,7 @@ function getFilteredData() {
       if (currentTab !== "ALL" && item.category !== currentTab) return false;
       if (grp && item.materialGroup !== grp) return false;
       if (q) {
-        const hay = `${item.material} ${item.description} ${item.materialGroup} ${item.notes}`.toLowerCase();
+        const hay = `${item.material} ${item.description} ${item.materialGroup} ${item.notes} ${item.destino || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -740,6 +845,12 @@ function updateKPIs() {
   document.getElementById("cntALL").textContent = `(${inventoryData.length})`;
   document.getElementById("cntL11").textContent = `(${l11.length})`;
   document.getElementById("cntL10").textContent = `(${l10.length})`;
+  const env = inventoryData.filter(x => x.category === "ENVIADO");
+  const envCost = sum(env, x => x.totalCost);
+  document.getElementById("kpiEnvVal").textContent = fmtMoney(envCost);
+  document.getElementById("kpiEnvItems").textContent = `${env.length} reg. (${fmtNum(sum(env, x => x.qty))} pzas)`;
+  document.getElementById("kpiEnvPct").textContent = totalCost ? `${((envCost / totalCost) * 100).toFixed(1)}%` : "0%";
+  document.getElementById("cntENVIADO").textContent = `(${env.length})`;
   document.getElementById("cntDEBUG_FA").textContent = `(${debugFa.length})`;
   document.getElementById("cntUNRECOGNIZED").textContent = `(${unrec.length})`;
 }
@@ -775,10 +886,12 @@ function renderTable() {
             <button class="cat-btn ${item.category === 'L10' ? 'active-L10' : ''}" onclick="assignCategory('${item.id}', 'L10')">L10</button>
             <button class="cat-btn ${item.category === 'DEBUG_FA' ? 'active-DEBUG_FA' : ''}" onclick="assignCategory('${item.id}', 'DEBUG_FA')" title="Sospecha Debug y FA">Debug/FA</button>
             <button class="cat-btn ${item.category === 'UNRECOGNIZED' ? 'active-UNRECOGNIZED' : ''}" onclick="assignCategory('${item.id}', 'UNRECOGNIZED')">No Rec.</button>
+            <button class="cat-btn ${item.category === 'ENVIADO' ? 'active-ENVIADO' : ''}" onclick="assignCategory('${item.id}', 'ENVIADO')" title="Enviado a otra localidad">Enviado</button>
           </div>
         </td>
         <td>
-          <input type="text" class="note-input" value="${escapeHtml(item.notes || '')}" placeholder="Agregar nota..." onchange="updateNote('${item.id}', this.value)" />
+          ${item.category === 'ENVIADO' ? `<div class="destino-tag">Enviado a: ${escapeHtml(item.destino)}</div>` : ''}
+          <input type="text" class="note-input" value="${escapeHtml(item.notes || '')}" placeholder="Agregar nota..." data-id="${item.id}" oninput="updateNote('${item.id}', this.value)" />
         </td>
       </tr>
     `;
@@ -921,7 +1034,7 @@ function handleExcelUpload(e) {
     selectedIds.clear();
     populateGroupFilter();
     updateAll();
-    setStatus(true, `Archivo "${file.name}" procesado (${parsed.length} registros). Presiona "Guardar en Caché".`);
+    autoGuardar();
   };
   reader.readAsBinaryString(file);
 }
@@ -971,7 +1084,7 @@ async function exportExcel() {
   }
 
   // 1) Constructor de pestaña estilo "Sheet1" (13 columnas A:M + fila final =SUM(I2:I{n}))
-  function buildSheet1StyleTab(sheetName, items) {
+  function buildSheet1StyleTab(sheetName, items, conDestino) {
     const ws = wb.addWorksheet(sheetName);
     const headers = [
       "Material", "Material Description", "Plant", "Storage location",
@@ -979,7 +1092,9 @@ async function exportExcel() {
       "Unrestricted", "Value Unrestricted", "Quality Inspection",
       "Value in QualInsp.", "Special Stock", "Special stock number"
     ];
+    if (conDestino) headers.push("Enviado a");
     const colWidths = [21.89, 44.11, 5.55, 8.11, 8.66, 12.89, 14.44, 12.0, 19.33, 8.43, 8.89, 7.33, 8.0];
+    if (conDestino) colWidths.push(40);
     const wrapCols = new Set([4, 5, 10, 11, 12, 13]);
 
     const headerRow = ws.getRow(1);
@@ -1018,6 +1133,7 @@ async function exportExcel() {
         item.specialStock || "",
         item.specialStockNumber || ""
       ];
+      if (conDestino) vals.push(item.destino || "");
 
       vals.forEach((v, cIdx) => {
         const cell = row.getCell(cIdx + 1);
@@ -1039,7 +1155,7 @@ async function exportExcel() {
     sumCell.font = baseFont;
     sumCell.numFmt = CURRENCY_FMT;
 
-    applyOriginalPageSetup(ws, colWidths, "M", items.length);
+    applyOriginalPageSetup(ws, colWidths, conDestino ? "N" : "M", items.length);
   }
 
   // 2) Constructor de pestaña estilo "TE L11" (17 columnas A:Q, fórmulas =I2/H2 y =N2*O2, bordes finos y sumas en I y P)
@@ -1141,11 +1257,12 @@ async function exportExcel() {
   const unrecItems = inventoryData.filter(x => x.category === "UNRECOGNIZED");
 
   // Generar todas las pestañas conservando estructura, estilos y fórmulas originales
-  buildSheet1StyleTab("Sheet1 (Consolidado)", inventoryData);
+  buildSheet1StyleTab("Sheet1 (Consolidado)", inventoryData, true);
   buildL11StyleTab("TE L11", l11Items);
   buildSheet1StyleTab("L10", l10Items);
   buildSheet1StyleTab("Sospecha Debug y FA", debugFaItems);
   buildSheet1StyleTab("No Reconocidos", unrecItems);
+  buildSheet1StyleTab("Enviado a otra localidad", inventoryData.filter(x => x.category === "ENVIADO"), true);
 
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
