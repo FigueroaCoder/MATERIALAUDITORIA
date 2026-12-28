@@ -140,6 +140,15 @@
     }
     .dot.unsaved { background: #d4a72c; }
 
+    .vista-toggle { display: flex; gap: 6px; margin-bottom: 10px; }
+    .vista-toggle button.activa { background: #1f2328; border-color: #1f2328; color: #fff; }
+    .kpi-conteo { display: none; line-height: 1.7; }
+    .modo-conteo .kpi-conteo { display: block; }
+    .modo-conteo .kpi-value, .modo-conteo .kpi-sub { display: none; }
+    .teo { color: #1f2328; font-weight: 700; }
+    .ok { color: #116329; font-weight: 700; }
+    .falta { color: #cf222e; font-weight: 700; }
+    .count-input { width: 80px; padding: 4px 6px; text-align: right; font: inherit; }
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -384,9 +393,14 @@
     </div>
   </div>
 
-  <div class="kpi-grid">
+  <div class="vista-toggle">
+    <button id="vistaReg" class="activa" onclick="setVista(false)">Según registros</button>
+    <button id="vistaFis" onclick="setVista(true)">Según conteo físico</button>
+  </div>
+  <div class="kpi-grid" id="kpiGrid">
     <div class="kpi-card k-total">
       <div class="kpi-label">Total Inventario 4200</div>
+      <div class="kpi-conteo" data-cat="ALL"></div>
       <div class="kpi-value" id="kpiTotalVal">$0.00</div>
       <div class="kpi-sub">
         <span id="kpiTotalItems">0 registros</span>
@@ -395,6 +409,7 @@
     </div>
     <div class="kpi-card k-l11">
       <div class="kpi-label">L11 (Segregado Hoja 2)</div>
+      <div class="kpi-conteo" data-cat="L11"></div>
       <div class="kpi-value" style="color: var(--l11-text);" id="kpiL11Val">$0.00</div>
       <div class="kpi-sub">
         <span id="kpiL11Items">0 registros</span>
@@ -403,6 +418,7 @@
     </div>
     <div class="kpi-card k-l10">
       <div class="kpi-label">L10 (Asignado)</div>
+      <div class="kpi-conteo" data-cat="L10"></div>
       <div class="kpi-value" style="color: var(--l10-text);" id="kpiL10Val">$0.00</div>
       <div class="kpi-sub">
         <span id="kpiL10Items">0 registros</span>
@@ -411,6 +427,7 @@
     </div>
     <div class="kpi-card k-debug">
       <div class="kpi-label">Sospecha Debug y FA</div>
+      <div class="kpi-conteo" data-cat="DEBUG_FA"></div>
       <div class="kpi-value" style="color: var(--debug-text);" id="kpiDebugVal">$0.00</div>
       <div class="kpi-sub">
         <span id="kpiDebugItems">0 registros</span>
@@ -419,11 +436,13 @@
     </div>
     <div class="kpi-card k-env">
       <div class="kpi-label">Enviado a otra localidad</div>
+      <div class="kpi-conteo" data-cat="ENVIADO"></div>
       <div class="kpi-value" style="color: #0b5e60;" id="kpiEnvVal">$0.00</div>
       <div class="kpi-sub"><span id="kpiEnvItems">0 registros</span> <span id="kpiEnvPct">0.0%</span></div>
     </div>
     <div class="kpi-card k-unrec">
       <div class="kpi-label">No Reconocidos / Pendientes</div>
+      <div class="kpi-conteo" data-cat="UNRECOGNIZED"></div>
       <div class="kpi-value" style="color: var(--unrec-text);" id="kpiUnrecVal">$0.00</div>
       <div class="kpi-sub">
         <span id="kpiUnrecItems">0 registros</span>
@@ -472,7 +491,8 @@
           <th onclick="sortBy('description')">Descripción / Origen ↕</th>
           <th onclick="sortBy('materialType')">Tipo ↕</th>
           <th onclick="sortBy('materialGroup')">Grupo ↕</th>
-          <th class="num" onclick="sortBy('qty')">Cantidad ↕</th>
+          <th class="num" onclick="sortBy('qty')">Teórico ↕</th>
+          <th class="num">Conteo físico / Delta</th>
           <th class="num" onclick="sortBy('unitCost')">Costo Unit. ↕</th>
           <th class="num" onclick="sortBy('totalCost')">Costo Total ↕</th>
           <th style="width: 265px;">Clasificación</th>
@@ -484,6 +504,7 @@
         <tr>
           <td colspan="5">SUBTOTAL VISTA ACTUAL</td>
           <td class="num" id="footQty">0</td>
+          <td></td>
           <td class="num">—</td>
           <td class="num" id="footCost">$0.00</td>
           <td colspan="2" id="footRows">0 registros mostrados</td>
@@ -575,15 +596,15 @@ function mezclar(remoto) {
 
 function aplicarRemoto(remoto) {
   const a = document.activeElement;
-  const nota = a && a.classList.contains("note-input") ? { id: a.dataset.id, ini: a.selectionStart, fin: a.selectionEnd } : null;
+  const nota = a && a.matches(".note-input, .count-input") ? { sel: a.classList.contains("note-input") ? ".note-input" : ".count-input", val: a.value, id: a.dataset.id, ini: a.selectionStart, fin: a.selectionEnd } : null;
   inventoryData = mezclar(remoto);
   guardarLocal();
   populateGroupFilterConservando();
   updateBulkBar();
   updateAll();
   if (nota) {
-    const el = [...document.querySelectorAll(".note-input")].find(x => x.dataset.id === nota.id);
-    if (el) { el.focus(); el.setSelectionRange(nota.ini, nota.fin); }
+    const el = [...document.querySelectorAll(nota.sel)].find(x => x.dataset.id === nota.id);
+    if (el) { el.focus(); el.value = nota.val; el.setSelectionRange(nota.ini, nota.fin); }
   }
 }
 
@@ -725,6 +746,52 @@ function pedirDestino(items, masivo) {
   dlg.showModal();
 }
 
+const tieneConteo = x => x.conteo !== undefined && x.conteo !== null && x.conteo !== "";
+
+function deltaHtml(x) {
+  if (!tieneConteo(x)) return '<span style="color:var(--muted)">Sin contar</span>';
+  const falta = +Math.max(x.qty - x.conteo, 0).toFixed(4);
+  const sobra = +Math.max(x.conteo - x.qty, 0).toFixed(4);
+  return `<span class="ok">✔ ${fmtNum(Math.min(x.qty, x.conteo))}</span> <span class="falta">✘ ${fmtNum(falta)}</span>${sobra ? ` <span class="ok">+${fmtNum(sobra)} sobrante</span>` : ""}`;
+}
+
+function setConteo(id, el) {
+  const item = inventoryData.find(x => x.id === id);
+  if (!item) return;
+  const txt = el.value.trim().replace(",", ".");
+  const n = Number(txt);
+  if (txt !== "" && !(n >= 0 && isFinite(n))) { el.nextElementSibling.innerHTML = '<span class="falta">Solo números</span>'; return; }
+  item.conteo = txt === "" ? null : n;
+  el.nextElementSibling.innerHTML = deltaHtml(item);
+  updateKPIs();
+  autoGuardar([id]);
+}
+
+function setVista(fisico) {
+  document.getElementById("kpiGrid").classList.toggle("modo-conteo", fisico);
+  document.getElementById("vistaReg").classList.toggle("activa", !fisico);
+  document.getElementById("vistaFis").classList.toggle("activa", fisico);
+}
+
+function pintarConteo() {
+  document.querySelectorAll(".kpi-conteo").forEach(el => {
+    const lista = inventoryData.filter(x => el.dataset.cat === "ALL" || x.category === el.dataset.cat);
+    let tq = 0, tv = 0, eq = 0, ev = 0, fq = 0, fv = 0, sq = 0, sv = 0, sin = 0;
+    lista.forEach(x => {
+      const u = x.qty ? x.totalCost / x.qty : x.unitCost;
+      tq += x.qty; tv += x.totalCost;
+      if (!tieneConteo(x)) { sin++; return; }
+      const e = Math.min(x.qty, x.conteo), f = Math.max(x.qty - x.conteo, 0), s = Math.max(x.conteo - x.qty, 0);
+      eq += e; ev += e * u; fq += f; fv += f * u; sq += s; sv += s * u;
+    });
+    el.innerHTML = `<div class="teo">Teórico: ${fmtMoney(tv)} (${fmtNum(tq)} pzas)</div>
+      <div class="ok">Encontrado: ${fmtMoney(ev)} (${fmtNum(eq)} pzas)</div>
+      <div class="falta">Faltante: ${fmtMoney(fv)} (${fmtNum(fq)} pzas)</div>
+      ${sq ? `<div class="ok">Sobrante: ${fmtMoney(sv)} (${fmtNum(sq)} pzas)</div>` : ""}
+      <div style="color:var(--muted)">${sin} de ${lista.length} reg. sin contar</div>`;
+  });
+}
+
 function updateNote(id, val) {
   const item = inventoryData.find(x => x.id === id);
   if (item) {
@@ -807,6 +874,7 @@ function getFilteredData() {
 }
 
 function updateKPIs() {
+  pintarConteo();
   const sum = (arr, fn) => arr.reduce((acc, x) => acc + fn(x), 0);
 
   const totalCost = sum(inventoryData, x => x.totalCost);
@@ -877,7 +945,11 @@ function renderTable() {
         </td>
         <td>${escapeHtml(item.materialType)}</td>
         <td>${escapeHtml(item.materialGroup)}</td>
-        <td class="num">${fmtNum(item.qty)}</td>
+        <td class="num teo">${fmtNum(item.qty)}</td>
+        <td class="num">
+          <input type="text" inputmode="decimal" class="count-input" data-id="${item.id}" value="${tieneConteo(item) ? item.conteo : ''}" placeholder="Contar" oninput="setConteo('${item.id}', this)" />
+          <div class="delta">${deltaHtml(item)}</div>
+        </td>
         <td class="num">${fmtMoney(item.unitCost)}</td>
         <td class="num"><strong>${fmtMoney(item.totalCost)}</strong></td>
         <td>
@@ -1251,6 +1323,31 @@ async function exportExcel() {
     applyOriginalPageSetup(ws, colWidths, "Q", items.length);
   }
 
+  function buildConteoTab() {
+    const ws = wb.addWorksheet("Conteo Físico");
+    const nombres = { L11: "L11", L10: "L10", DEBUG_FA: "Sospecha Debug y FA", ENVIADO: "Enviado a otra localidad", UNRECOGNIZED: "No Reconocidos" };
+    ws.addRow(["Material", "Material Description", "Categoría", "Teórico", "Conteo físico", "Encontrado", "Faltante", "Sobrante", "Costo Unit.", "Valor teórico", "Valor encontrado", "Valor faltante"]);
+    inventoryData.forEach((x, i) => {
+      const r = i + 2;
+      const si = f => ({ formula: `IF(E${r}="","",${f})` });
+      ws.addRow([x.material, x.description, nombres[x.category], x.qty, tieneConteo(x) ? x.conteo : null,
+        si(`MIN(D${r},E${r})`), si(`MAX(D${r}-E${r},0)`), si(`MAX(E${r}-D${r},0)`),
+        x.qty ? x.totalCost / x.qty : x.unitCost, x.totalCost, si(`F${r}*I${r}`), si(`G${r}*I${r}`)]);
+    });
+    const fin = inventoryData.length + 1;
+    const tot = ws.addRow(["TOTAL"]);
+    ["D", "E", "F", "G", "H", "J", "K", "L"].forEach(c => tot.getCell(c).value = { formula: `SUM(${c}2:${c}${fin})` });
+    [20, 44, 24, 11, 13, 12, 11, 11, 14, 17, 17, 17].forEach((w, i) => ws.getColumn(i + 1).width = w);
+    ws.eachRow((row, n) => row.eachCell({ includeEmpty: true }, (cell, c) => {
+      const color = [6, 8, 11].includes(c) ? "FF116329" : [7, 12].includes(c) ? "FFCF222E" : "FF1F2328";
+      cell.font = { name: "Calibri", size: 11, bold: n === 1 || n === fin + 1, color: { argb: color } };
+      if (n > 1 && c >= 9) cell.numFmt = CURRENCY_FMT;
+      if (n === 1) cell.fill = headerFill;
+    }));
+    ws.autoFilter = `A1:L${fin}`;
+    ws.views = [{ state: "frozen", ySplit: 1 }];
+  }
+
   const l11Items = inventoryData.filter(x => x.category === "L11");
   const l10Items = inventoryData.filter(x => x.category === "L10");
   const debugFaItems = inventoryData.filter(x => x.category === "DEBUG_FA");
@@ -1263,6 +1360,7 @@ async function exportExcel() {
   buildSheet1StyleTab("Sospecha Debug y FA", debugFaItems);
   buildSheet1StyleTab("No Reconocidos", unrecItems);
   buildSheet1StyleTab("Enviado a otra localidad", inventoryData.filter(x => x.category === "ENVIADO"), true);
+  buildConteoTab();
 
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
